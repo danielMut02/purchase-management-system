@@ -51,35 +51,35 @@ The project follows a Monorepo structure, cleanly separating the frontend client
 ```text
 📦 purchase-management-system (root)
 ┣ 📂 backend/
-┃ ┣ 📜 database.py        # SQLAlchemy engine and session configuration
-┃ ┣ 📜 main.py            # FastAPI application, CORS, and REST endpoints
-┃ ┣ 📜 models.py          # SQLAlchemy database models (Tables & Relationships)
-┃ ┣ 📜 schemas.py         # Pydantic schemas for data validation (Request/Response)
-┃ ┣ 📜 requirements.txt   # Python dependencies
-┃ ┗ 🐳 Dockerfile         # Backend container definition (Python 3.13-slim)
+┃ ┣ 📜 database.py             # SQLAlchemy engine and session configuration
+┃ ┣ 📜 main.py                 # FastAPI application, CORS, and REST endpoints
+┃ ┣ 📜 models.py               # SQLAlchemy database models (Tables & Relationships)
+┃ ┣ 📜 schemas.py              # Pydantic schemas for data validation (Request/Response)
+┃ ┣ 📜 requirements.txt        # Python dependencies
+┃ ┗ 🐳 Dockerfile              # Backend container definition (Python 3.13-slim)
 ┣ 📂 frontend/
 ┃ ┣ 📂 src/
-┃ ┃ ┣ 📜 App.tsx          # Main layout (Sidebar, Header) and Routing
-┃ ┃ ┣ 📜 main.tsx         # React entry point (mounts App to the DOM)
-┃ ┃ ┣ 📜 Dashboard.tsx    # Recharts analytics and KPIs
-┃ ┃ ┣ 📜 DataTable.tsx    # Main purchases table, filters, and modal trigger
-┃ ┃ ┣ 📜 NuevaCompraForm.tsx # Master-Detail form for manual purchases
-┃ ┃ ┣ 📜 ContratoSearch.tsx # Search engine for specific contracts
-┃ ┃ ┣ 📜 ProductoSearch.tsx # Search engine for products/part numbers
-┃ ┃ ┣ 📜 UploadExcel.tsx  # Drag-and-drop Excel uploader interface
-┃ ┃ ┣ 📜 types.ts         # TypeScript interfaces (Contracts with the backend)
-┃ ┃ ┣ 📜 index.css        # Tailwind CSS configuration and custom theme
-┃ ┃ ┗ 📜 vite-env.d.ts    # Vite TypeScript declarations
-┃ ┣ 📜 index.html         # Main HTML template (sets title and favicon)
-┃ ┣ 📜 package.json       # Node dependencies and scripts (using pnpm)
-┃ ┣ 📜 tsconfig.json      # Base TypeScript configuration
-┃ ┣ 📜 tsconfig.node.json # TypeScript config for Vite Node scripts
-┃ ┣ 📜 vite.config.ts     # Vite bundler configuration
-┃ ┗ 🐳 Dockerfile         # Multi-stage build (Node build -> Nginx serve)
-┣ 📜 docker-compose.yml   # Orchestration for db, backend, and frontend
-┣ 📜 .env.example         # Template for environment variables (Database URL)
-┣ 📜 .gitignore           # Excludes .env, node_modules, __pycache__, Excel data
-┗ 📜 README.md            # Project documentation
+┃ ┃ ┣ 📜 App.tsx               # Main layout (Sidebar, Header) and Routing
+┃ ┃ ┣ 📜 main.tsx              # React entry point (mounts App to the DOM)
+┃ ┃ ┣ 📜 Dashboard.tsx         # Recharts analytics and KPIs
+┃ ┃ ┣ 📜 DataTable.tsx         # Main purchases table, filters, and modal trigger
+┃ ┃ ┣ 📜 NuevaCompraForm.tsx   # Master-Detail form for manual purchases
+┃ ┃ ┣ 📜 ContratoSearch.tsx    # Search engine for specific contracts
+┃ ┃ ┣ 📜 ProductoSearch.tsx    # Search engine for products/part numbers
+┃ ┃ ┣ 📜 UploadExcel.tsx       # Drag-and-drop Excel uploader interface
+┃ ┃ ┣ 📜 types.ts              # TypeScript interfaces (Contracts with the backend)
+┃ ┃ ┣ 📜 index.css             # Tailwind CSS configuration and custom theme
+┃ ┃ ┗ 📜 vite-env.d.ts         # Vite TypeScript declarations
+┃ ┣ 📜 index.html              # Main HTML template (sets title and favicon)
+┃ ┣ 📜 package.json            # Node dependencies and scripts (using pnpm)
+┃ ┣ 📜 tsconfig.json           # Base TypeScript configuration
+┃ ┣ 📜 tsconfig.node.json      # TypeScript config for Vite Node scripts
+┃ ┣ 📜 vite.config.ts          # Vite bundler configuration
+┃ ┗ 🐳 Dockerfile              # Multi-stage build (Node build -> Nginx serve)
+┣ 📜 docker-compose.yml        # Orchestration for db, backend, and frontend
+┣ 📜 .env.example              # Template for environment variables (Database URL)
+┣ 📜 .gitignore                # Excludes .env, node_modules, __pycache__, Excel data
+┗ 📜 README.md                 # Project documentation
  ```
 ---
 ### 🔄 Data Flow
