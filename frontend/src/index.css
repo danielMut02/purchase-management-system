@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme {
+  /* Definimos los colores corporativos de Copextel */
+  --color-copextel-red: #D50000;
+  --color-copextel-red-hover: #B20000;
+  --color-copextel-dark: #374151;
+  --color-copextel-gray: #F3F4F6;
+}

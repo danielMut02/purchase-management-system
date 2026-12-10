@@ -1,0 +1,621 @@
+# backend/main.py corregido
+
+from fastapi import FastAPI, Depends, File, UploadFile, HTTPException
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+from fastapi.middleware.cors import CORSMiddleware
+import pandas as pd
+from typing import List, Optional
+from io import BytesIO
+import os
+from datetime import datetime
+from dotenv import load_dotenv
+
+# Importar configuración de base de datos
+from database import engine, get_db, Base
+# Importar TODOS los modelos necesarios
+from models import (
+    Proveedor, RegistroCompra, Fabricante, Contrato, 
+    Division, Producto, UnidadMedida, Moneda, Incoterm
+)
+# Importar los Schemas (Asegúrate de tenerlos en schemas.py)
+from schemas import RegistroCompraSchema, CatalogoItem, ContratoCreate, ContratoResponse, RegistroCompraCreate, ItemCompraCreate, CompraMultipleCreate
+
+load_dotenv()
+
+app = FastAPI(
+    title="API de Gestión de Compras",
+    description="API para cargar Excel y gestionar compras",
+    version="1.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # En producción, restringir a tus dominios
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Crear tablas
+Base.metadata.create_all(bind=engine)
+
+
+# =============================================
+# FUNCIONES DE UTILIDAD
+# =============================================
+
+def safe_float(value, default: float = 0.0) -> float:
+    """Convierte a float manejando formatos americanos y europeos."""
+    if pd.isna(value) or str(value).strip().lower() in ('', 'n/a', 'null', 'none'):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    
+    s = str(value).strip()
+    # Lógica para separar miles y decimales
+    if '.' in s and ',' in s:
+        if s.rfind(',') > s.rfind('.'): # Europeo: 1.520,00
+            s = s.replace('.', '').replace(',', '.')
+        else: # Americano: 1,520.00
+            s = s.replace(',', '')
+    elif ',' in s: # Solo coma: 1520,00
+        s = s.replace(',', '.')
+    elif s.count('.') > 1: # Múltiples puntos: 1.520.00
+        parts = s.split('.')
+        s = ''.join(parts[:-1]) + '.' + parts[-1]
+        
+    try:
+        return float(s)
+    except ValueError:
+        return default
+
+
+def safe_date(value) -> Optional[datetime]:
+    """Convierte fechas de forma segura."""
+    if pd.isna(value):
+        return None
+    try:
+        return pd.to_datetime(value).date() if isinstance(pd.to_datetime(value), datetime) else None
+    except Exception:
+        return None
+
+
+def is_valid_excel_extension(filename: str) -> bool:
+    """Valida que la extensión sea .xlsx o .xls"""
+    return filename.lower().endswith(('.xlsx', '.xls'))
+
+
+# =============================================
+# ENDPOINTS DE LA API
+# =============================================
+@app.get("/api/dashboard")
+def get_dashboard_data(db: Session = Depends(get_db)):
+    # 1. KPIs y Gasto por Moneda
+    gasto_moneda = db.query(
+        Moneda.codigo, 
+        func.sum(RegistroCompra.precio * RegistroCompra.cantidad)
+    ).join(RegistroCompra).group_by(Moneda.codigo).all()
+
+    total_compras = db.query(func.count(RegistroCompra.id)).scalar()
+    total_proveedores = db.query(func.count(Proveedor.id)).scalar()
+    total_contratos = db.query(func.count(Contrato.id)).scalar()
+
+    # 2. Gasto por División (Gráfico Donut)
+    gasto_division = db.query(
+        Division.nombre, 
+        func.sum(RegistroCompra.precio * RegistroCompra.cantidad)
+    ).join(RegistroCompra).group_by(Division.nombre).all()
+
+    # 3. Top 5 Proveedores (Gráfico de Barras)
+    top_proveedores = db.query(
+        Proveedor.nombre, 
+        func.sum(RegistroCompra.precio * RegistroCompra.cantidad)
+    ).join(RegistroCompra).group_by(Proveedor.nombre).order_by(
+        func.sum(RegistroCompra.precio * RegistroCompra.cantidad).desc()
+    ).limit(5).all()
+
+    # 4. Evolución por Año (Gráfico de Tendencia)
+    gasto_anual = db.query(
+        func.extract('year', RegistroCompra.fecha_comite).label('anio'),
+        func.sum(RegistroCompra.precio * RegistroCompra.cantidad)
+    ).filter(RegistroCompra.fecha_comite.isnot(None)).group_by('anio').order_by('anio').all()
+
+    # 5. Últimas 5 compras (Mini Tabla)
+    ultimas_compras_db = db.query(RegistroCompra).order_by(RegistroCompra.id.desc()).limit(5).all()
+    ultimas_compras = [{
+        "id": c.id,
+        "fecha": c.fecha_comite,
+        "proveedor": c.proveedor.nombre if c.proveedor else "N/A",
+        "producto": c.producto.descripcion if c.producto else "N/A",
+        "precio": float(c.precio),
+        "moneda": c.moneda.codigo if c.moneda else "N/A"
+    } for c in ultimas_compras_db]
+
+    return {
+        "kpis": {
+            "total_compras": total_compras,
+            "total_proveedores": total_proveedores,
+            "total_contratos": total_contratos,
+            "gasto_moneda": [{"moneda": g[0], "total": float(g[1] or 0)} for g in gasto_moneda]
+        },
+        "gasto_division": [{"name": d[0] if d[0] else "N/A", "value": float(d[1] or 0)} for d in gasto_division if d[0] and str(d[0]).lower() != 'nan'],
+        "top_proveedores": [{"name": p[0], "value": float(p[1] or 0)} for p in top_proveedores],
+        "gasto_anual": [{"anio": str(int(a[0])), "total": float(a[1] or 0)} for a in gasto_anual if a[0] is not None],
+        "ultimas_compras": ultimas_compras
+    }
+
+@app.get("/api/compras", response_model=List[RegistroCompraSchema])
+def get_registros_compras(
+    db: Session = Depends(get_db),
+    year: Optional[int] = None,
+    division: Optional[str] = None
+):
+    query = db.query(RegistroCompra)
+
+    # Aplicar filtro por año si viene en la URL
+    if year:
+        query = query.filter(func.extract('year', RegistroCompra.fecha_comite) == year)
+    
+    # Aplicar filtro por división si viene en la URL
+    if division:
+        query = query.join(Division).filter(Division.nombre == division)
+
+    registros = query.all()
+    
+    resultado = []
+    for r in registros:
+        resultado.append({
+            "id": r.id,
+            "no_registro": r.no_registro,
+            "cantidad": r.cantidad,
+            "precio": r.precio,
+            "fecha_comite": r.fecha_comite,
+            # Extraemos los textos de las relaciones de forma segura
+            "division": r.division.nombre if r.division else "N/A",
+            "contrato": r.contrato.codigo_contrato if r.contrato else "N/A",
+            "producto": r.producto.descripcion if r.producto else "N/A",
+            "proveedor": r.proveedor.nombre if r.proveedor else "N/A",
+            "incoterm": r.incoterm.codigo if r.incoterm else "N/A",
+            "moneda": r.moneda.codigo if r.moneda else "N/A",
+            "unidad_medida": r.unidad_medida.abreviatura if r.unidad_medida else "N/A",
+            "fabricante": r.producto.fabricante.nombre if (r.producto and r.producto.fabricante) else "N/A"
+        })
+        
+    return resultado
+
+
+@app.get("/api/catalogos")
+def get_catalogos(db: Session = Depends(get_db)):
+    proveedores = db.query(Proveedor).all()
+    fabricantes = db.query(Fabricante).all()
+    contratos = db.query(Contrato).all()
+
+    # Obtener años únicos de la fecha_comite
+    anios_result = db.query(func.extract('year', RegistroCompra.fecha_comite).label('anio')).distinct().all()
+    anios = sorted([int(a[0]) for a in anios_result if a[0] is not None], reverse=True)
+
+    # Obtener divisiones únicas
+    divisiones_result = db.query(Division.nombre).all()
+    divisiones = sorted([d[0] for d in divisiones_result if d[0] is not None])
+
+    return {
+        "proveedores": [{"id": p.id, "nombre": p.nombre} for p in proveedores],
+        "fabricantes": [{"id": f.id, "nombre": f.nombre} for f in fabricantes],
+        "contratos": [{"id": c.id, "nombre": c.codigo_contrato} for c in contratos],
+        "anios": anios,
+        "divisiones": divisiones
+    }
+
+
+@app.post("/api/upload-excel", response_model=dict)
+async def upload_excel(
+    file: UploadFile = File(...), 
+    db: Session = Depends(get_db),
+    skip_duplicates: bool = True  # Opcional: si False, permite sobrescribir datos
+):
+    """
+    Cargar un archivo Excel con datos de compras.
+    
+    - Valida la extensión del archivo (.xlsx o .xls)
+    - Limpia y valida columnas obligatorias
+    - Convierte valores seguros (numéricos y fechas)
+    - Maneja errores por fila sin detener todo el proceso si skip_duplicates=False
+    """
+    # 1. Validar tipo de archivo
+    if not is_valid_excel_extension(file.filename):
+        raise HTTPException(
+            status_code=400, 
+            detail=f"Archivo no válido: {file.filename}. Solo se permiten .xlsx o .xls."
+        )
+
+    try:
+        content = await file.read()
+        df = pd.read_excel(BytesIO(content))
+
+        # 2. LIMPIEZA DE CABECERAS
+        df.columns = df.columns.str.strip()
+
+        # 3. VALIDACIÓN DE COLUMNAS OBLIGATORIAS
+        columnas_requeridas = [
+            'No.', 'Division', 'Ctto', 'Fabricante', '# de parte', 
+            'Descripción', 'Cant.', 'UM', 'Precio', 'Moneda', 
+            'Incot.', 'Proveedor', 'Fecha Comité'
+        ]
+        
+        columnas_faltantes = [col for col in columnas_requeridas if col not in df.columns]
+        
+        if columnas_faltantes:
+            raise HTTPException(
+                status_code=400, 
+                detail=f"El archivo Excel no tiene el formato correcto. Faltan las columnas: {', '.join(columnas_faltantes)}"
+            )
+
+        # 4. PROCESAR FILAS
+        registros_nuevos = 0
+        registros_skiped = 0
+        
+        for index, row in df.iterrows():
+            
+            # 1. DIVISIÓN (crear si no existe)
+            # Extraemos el valor crudo y lo pasamos a string, quitando espacios
+            div_raw = row['División']
+            div_nombre = str(div_raw).strip()
+            
+            # Validamos si es nulo, vacío o si literalmente dice 'nan'
+            if pd.isna(div_raw) or div_nombre.lower() in ('nan', 'none', ''):
+                div_nombre = 'N/A'
+
+            # Buscamos si ya existe (ignorando mayúsculas/minúsculas)
+            division = db.query(Division).filter(Division.nombre.ilike(div_nombre)).first()
+
+            if not division:
+                division = Division(nombre=div_nombre)
+                db.add(division)
+                db.flush()
+
+            # 2. CONTRATO (solo crear si no existe y es diferente)
+            contrato = db.query(Contrato).filter_by(codigo_contrato=str(row['Ctto'])).first()
+            if not contrato:
+                contrato = Contrato(codigo_contrato=str(row['Ctto']))
+                db.add(contrato)
+                db.flush()
+
+            # 3. FABRICANTE
+            fabricante = db.query(Fabricante).filter_by(nombre=str(row['Fabricante'])).first()
+            if not fabricante:
+                fabricante = Fabricante(nombre=str(row['Fabricante']))
+                db.add(fabricante)
+                db.flush()
+
+            # 4. PRODUCTO
+            num_parte_str = str(row['# de parte']).strip().replace(' ', '')
+            producto = db.query(Producto).filter_by(num_parte=num_parte_str).first()
+            
+            if not producto:
+                producto = Producto(
+                    num_parte=num_parte_str, 
+                    descripcion=str(row['Descripción']), 
+                    id_fabricante=fabricante.id
+                )
+                db.add(producto)
+                db.flush()
+
+            # 5. UNIDAD DE MEDIDA
+            um = db.query(UnidadMedida).filter_by(abreviatura=str(row['UM'])).first()
+            if not um:
+                um = UnidadMedida(abreviatura=str(row['UM']))
+                db.add(um)
+                db.flush()
+
+            # 6. MONEDA
+            moneda_str = str(row['Moneda']).strip().upper()
+            # Validamos que tenga 3 letras, si no, por defecto es EUR
+            if len(moneda_str) != 3 or not moneda_str.isalpha():
+                moneda_str = 'EUR'
+                
+            moneda = db.query(Moneda).filter_by(codigo=moneda_str).first()
+            if not moneda:
+                moneda = Moneda(codigo=moneda_str)
+                db.add(moneda)
+                db.flush()
+
+            # 7. INCOTERM
+            incoterm = db.query(Incoterm).filter_by(codigo=str(row['Incot.'])).first()
+            if not incoterm:
+                incoterm = Incoterm(codigo=str(row['Incot.']))
+                db.add(incoterm)
+                db.flush()
+
+            # 8. PROVEEDOR
+            proveedor = db.query(Proveedor).filter_by(nombre=str(row['Proveedor'])).first()
+            if not proveedor:
+                proveedor = Proveedor(nombre=str(row['Proveedor']))
+                db.add(proveedor)
+                db.flush()
+
+            # Manejo seguro de la fecha
+            fecha_val = row['Fecha Comité']
+            fecha_comite = safe_date(fecha_val)
+
+            # Buscamos si ya hay una compra con ese número de registro
+            existe = db.query(RegistroCompra).filter_by(no_registro=str(row['No.'])).first()
+            
+            if existe:
+                # Si ya existe, saltamos a la siguiente fila del Excel
+                continue
+
+            # 9. REGISTRO DE COMPRA (Evitar duplicados si skip_duplicates=True)
+            registro_compra = RegistroCompra(
+                row_id=int(row.name) + 1 if hasattr(row, 'name') else index + 1,
+                no_registro=str(row['No.']),
+                id_division=division.id,
+                id_contrato=contrato.id,
+                id_producto=None if producto is None else producto.id,
+                cantidad=safe_float(row['Cant.'], default=0),
+                id_um=um.id,
+                precio=safe_float(row['Precio'], default=0),
+                id_moneda=moneda.id,
+                id_incoterm=incoterm.id,
+                id_proveedor=proveedor.id,
+                fecha_comite=fecha_comite
+            )
+            
+            db.add(registro_compra)
+            db.flush()
+            registros_nuevos += 1
+
+        db.commit()
+        
+        return {
+            "message": "Excel file uploaded and data processed successfully",
+            "registros_creados": registros_nuevos,
+            "archivo_subido": file.filename
+        }
+        
+    except HTTPException:
+        # Re-encontrar errores de validación (archivo inválido, columnas faltantes)
+        raise
+    except Exception as e:
+        db.rollback()
+        import logging
+        logging.error(f"Error procesando archivo Excel: {str(e)}")
+        # Opcional: devolver mensaje genérico para no exponer detalles internos
+        raise HTTPException(status_code=500, detail="Ocurrió un error interno al procesar el archivo.")
+    finally:
+        await file.close()
+
+
+@app.post("/api/compras", response_model=RegistroCompraSchema)
+def create_compra_manual(compra: RegistroCompraCreate, db: Session = Depends(get_db)):
+    try:
+        # 1. Buscar o crear catálogos
+        division = db.query(Division).filter(Division.nombre.ilike(compra.division)).first()
+        if not division:
+            division = Division(nombre=compra.division)
+            db.add(division)
+            db.flush()
+
+        contrato = db.query(Contrato).filter(Contrato.codigo_contrato.ilike(compra.contrato)).first()
+        if not contrato:
+            contrato = Contrato(codigo_contrato=compra.contrato)
+            db.add(contrato)
+            db.flush()
+
+        fabricante = db.query(Fabricante).filter(Fabricante.nombre.ilike(compra.fabricante)).first()
+        if not fabricante:
+            fabricante = Fabricante(nombre=compra.fabricante)
+            db.add(fabricante)
+            db.flush()
+
+        producto = db.query(Producto).filter(Producto.num_parte == compra.num_parte).first()
+        if not producto:
+            producto = Producto(num_parte=compra.num_parte, descripcion=compra.descripcion, id_fabricante=fabricante.id)
+            db.add(producto)
+            db.flush()
+
+        um = db.query(UnidadMedida).filter(UnidadMedida.abreviatura == compra.unidad_medida).first()
+        if not um:
+            um = UnidadMedida(abreviatura=compra.unidad_medida)
+            db.add(um)
+            db.flush()
+
+        moneda = db.query(Moneda).filter(Moneda.codigo == compra.moneda).first()
+        if not moneda:
+            moneda = Moneda(codigo=compra.moneda)
+            db.add(moneda)
+            db.flush()
+
+        incoterm = db.query(Incoterm).filter(Incoterm.codigo == compra.incoterm).first()
+        if not incoterm:
+            incoterm = Incoterm(codigo=compra.incoterm)
+            db.add(incoterm)
+            db.flush()
+
+        proveedor = db.query(Proveedor).filter(Proveedor.nombre.ilike(compra.proveedor)).first()
+        if not proveedor:
+            proveedor = Proveedor(nombre=compra.proveedor)
+            db.add(proveedor)
+            db.flush()
+
+        # 2. Crear la compra
+        # Usamos un row_id aleatorio o basado en el tiempo para evitar conflictos
+        import time
+        nuevo_row_id = int(time.time())
+
+        nueva_compra = RegistroCompra(
+            row_id=nuevo_row_id,
+            no_registro=compra.no_registro,
+            id_division=division.id,
+            id_contrato=contrato.id,
+            id_producto=producto.id,
+            cantidad=compra.cantidad,
+            id_um=um.id,
+            precio=compra.precio,
+            id_moneda=moneda.id,
+            id_incoterm=incoterm.id,
+            id_proveedor=proveedor.id,
+            fecha_comite=compra.fecha_comite
+        )
+        
+        db.add(nueva_compra)
+        db.commit()
+        db.refresh(nueva_compra)
+
+        # Devolver el formato que espera el frontend
+        return {
+            "id": nueva_compra.id,
+            "no_registro": nueva_compra.no_registro,
+            "cantidad": nueva_compra.cantidad,
+            "precio": nueva_compra.precio,
+            "fecha_comite": nueva_compra.fecha_comite,
+            "division": division.nombre,
+            "contrato": contrato.codigo_contrato,
+            "producto": producto.descripcion,
+            "proveedor": proveedor.nombre,
+            "incoterm": incoterm.codigo,
+            "moneda": moneda.codigo,
+            "unidad_medida": um.abreviatura,
+            "fabricante": fabricante.nombre
+        }
+
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/api/compras/bulk")
+def create_multiples_compras(payload: CompraMultipleCreate, db: Session = Depends(get_db)):
+    try:
+        # 1. Resolver Cabecera (División, Contrato, Proveedor)
+        division = db.query(Division).filter(Division.nombre.ilike(payload.division)).first()
+        if not division:
+            division = Division(nombre=payload.division)
+            db.add(division); db.flush()
+
+        contrato = db.query(Contrato).filter(Contrato.codigo_contrato.ilike(payload.contrato)).first()
+        if not contrato:
+            contrato = Contrato(codigo_contrato=payload.contrato)
+            db.add(contrato); db.flush()
+
+        proveedor = db.query(Proveedor).filter(Proveedor.nombre.ilike(payload.proveedor)).first()
+        if not proveedor:
+            proveedor = Proveedor(nombre=payload.proveedor)
+            db.add(proveedor); db.flush()
+
+        # 2. Iterar y guardar cada línea de producto
+        import time
+        base_row_id = int(time.time())
+        contador = 0
+
+        for item in payload.items:
+            # Resolver Fabricante, Producto, UM, Moneda, Incoterm por cada item
+            fabricante = db.query(Fabricante).filter(Fabricante.nombre.ilike(item.fabricante)).first()
+            if not fabricante:
+                fabricante = Fabricante(nombre=item.fabricante)
+                db.add(fabricante); db.flush()
+
+            producto = db.query(Producto).filter(Producto.num_parte == item.num_parte).first()
+            if not producto:
+                producto = Producto(num_parte=item.num_parte, descripcion=item.descripcion, id_fabricante=fabricante.id)
+                db.add(producto); db.flush()
+
+            um = db.query(UnidadMedida).filter(UnidadMedida.abreviatura == item.unidad_medida).first()
+            if not um:
+                um = UnidadMedida(abreviatura=item.unidad_medida)
+                db.add(um); db.flush()
+
+            moneda = db.query(Moneda).filter(Moneda.codigo == item.moneda).first()
+            if not moneda:
+                moneda = Moneda(codigo=item.moneda)
+                db.add(moneda); db.flush()
+
+            incoterm = db.query(Incoterm).filter(Incoterm.codigo == item.incoterm).first()
+            if not incoterm:
+                incoterm = Incoterm(codigo=item.incoterm)
+                db.add(incoterm); db.flush()
+
+            # Crear el registro de compra para esta línea
+            contador += 1
+            nueva_compra = RegistroCompra(
+                row_id=base_row_id + contador, 
+                no_registro=f"{payload.no_registro_base}-{contador}", # Ej: 9999-1, 9999-2
+                id_division=division.id,
+                id_contrato=contrato.id,
+                id_producto=producto.id,
+                cantidad=item.cantidad,
+                id_um=um.id,
+                precio=item.precio,
+                id_moneda=moneda.id,
+                id_incoterm=incoterm.id,
+                id_proveedor=proveedor.id,
+                fecha_comite=payload.fecha_comite
+            )
+            db.add(nueva_compra)
+
+        db.commit()
+        return {"message": f"Se guardaron {contador} líneas de compra correctamente."}
+
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/contratos/{codigo_contrato}")
+def get_contrato(codigo_contrato: str, db: Session = Depends(get_db)):
+    # Buscamos el contrato
+    contrato = db.query(Contrato).filter(
+        func.trim(Contrato.codigo_contrato).ilike(codigo_contrato.strip())
+    ).first()
+    if not contrato:
+        raise HTTPException(status_code=404, detail="Contrato no encontrado")
+    
+    # Formateamos la respuesta tal como la espera el frontend (ContratoSearch.tsx)
+    return {
+        "contrato": {
+            "id": contrato.id,
+            "codigo_contrato": contrato.codigo_contrato
+        },
+        "compras": [
+            {
+                "id": compra.id,
+                "no_registro": compra.no_registro,
+                "producto": compra.producto.descripcion if compra.producto else "N/A",
+                "cantidad": compra.cantidad,
+                "unidad_medida": compra.unidad_medida.abreviatura if compra.unidad_medida else "N/A",
+                "precio": compra.precio,
+                "moneda": compra.moneda.codigo if compra.moneda else "N/A"
+            }
+            for compra in contrato.registros_compras
+        ]
+    }
+
+@app.get("/api/productos/buscar", response_model=List[RegistroCompraSchema])
+def buscar_productos(q: str, db: Session = Depends(get_db)):
+    # Si el término de búsqueda está vacío, devolvemos una lista vacía
+    if not q or len(q.strip()) == 0:
+        return []
+
+    # Buscamos coincidencias en el número de parte O en la descripción
+    termino = f"%{q.strip()}%"
+    registros = db.query(RegistroCompra).join(Producto).filter(
+        (Producto.num_parte.ilike(termino)) | 
+        (Producto.descripcion.ilike(termino))
+    ).all()
+
+    resultado = []
+    for r in registros:
+        resultado.append({
+            "id": r.id,
+            "no_registro": r.no_registro,
+            "cantidad": r.cantidad,
+            "precio": r.precio,
+            "fecha_comite": r.fecha_comite,
+            "division": r.division.nombre if r.division else "N/A",
+            "contrato": r.contrato.codigo_contrato if r.contrato else "N/A",
+            "producto": r.producto.descripcion if r.producto else "N/A",
+            "proveedor": r.proveedor.nombre if r.proveedor else "N/A",
+            "incoterm": r.incoterm.codigo if r.incoterm else "N/A",
+            "moneda": r.moneda.codigo if r.moneda else "N/A",
+            "unidad_medida": r.unidad_medida.abreviatura if r.unidad_medida else "N/A",
+            "fabricante": r.producto.fabricante.nombre if (r.producto and r.producto.fabricante) else "N/A"
+        })
+    return resultado

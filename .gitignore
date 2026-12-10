@@ -1,0 +1,12 @@
+# Variables de entorno
+.env
+
+# Datos locales y privados!
+Excel_datos/
+
+# Backend
+__pycache__/
+
+# Datos del editor
+.vscode/
+
