@@ -1,5 +1,5 @@
 from database import Base
-from sqlalchemy import Column, Integer, String, ForeignKey, Numeric, Date
+from sqlalchemy import Column, Integer, String, ForeignKey, Numeric, Date, Boolean
 from sqlalchemy.orm import relationship
 
 class Proveedor(Base):
@@ -84,3 +84,11 @@ class RegistroCompra(Base):
     moneda = relationship('Moneda', back_populates='registros')
     incoterm = relationship('Incoterm', back_populates='registros')
     proveedor = relationship('Proveedor', back_populates='registros')
+
+class Usuario(Base):
+    __tablename__ = 'usuarios'
+    id = Column(Integer, primary_key=True)
+    email = Column(String, unique=True, index=True, nullable=False)
+    hashed_password = Column(String, nullable=False)
+    role = Column(String, default="viewer", nullable=False)
+    is_active = Column(Boolean, default=True)

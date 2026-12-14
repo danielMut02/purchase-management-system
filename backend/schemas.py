@@ -94,3 +94,21 @@ class PaginatedRegistroSchema(BaseModel):
     total: int
     page: int
     limit: int
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    role: str
+    email: str
+
+class UsuarioCreate(BaseModel):
+    email: str
+    password: str
+    role: str = "viewer"
+
+class UsuarioResponse(BaseModel):
+    id: int
+    email: str
+    role: str
+    is_active: bool
+    model_config = ConfigDict(from_attributes=True)

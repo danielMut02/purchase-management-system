@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Compra } from './types';
+import { apiFetch } from './api';
 
 const ProductoSearch: React.FC = () => {
   const [query, setQuery] = useState<string>('');
@@ -16,7 +17,7 @@ const ProductoSearch: React.FC = () => {
     setResultados([]);
 
     try {
-      const response = await fetch(`http://localhost:8000/api/productos/buscar?q=${encodeURIComponent(query)}`);
+      const response = await apiFetch(`/api/productos/buscar?q=${encodeURIComponent(query)}`);
       
       if (response.ok) {
         const data: Compra[] = await response.json();

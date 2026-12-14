@@ -1,12 +1,20 @@
 import React, { useState, useRef } from 'react';
+import { apiFetch } from './api';
+import { useAuth } from './AuthContext';
+import { Navigate } from 'react-router-dom';
 
 const UploadExcel: React.FC = () => {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'exito' | 'error', texto: string } | null>(null);
+  const { isAdmin } = useAuth();
   
   // Usamos un ref para poder limpiar el input si es necesario
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  if (!isAdmin) {
+  return <Navigate to="/compras" replace />;
+}
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     setMensaje(null); // Limpiar mensajes anteriores
@@ -38,7 +46,7 @@ const UploadExcel: React.FC = () => {
     formData.append('file', file);
 
     try {
-      const response = await fetch('http://localhost:8000/api/upload-excel', {
+      const response = await apiFetch('/api/upload-excel', {
         method: 'POST',
         body: formData,
       });

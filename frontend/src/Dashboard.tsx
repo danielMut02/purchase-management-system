@@ -4,6 +4,7 @@ import {
   PieChart, Pie, Cell, Legend, LineChart, Line
 } from 'recharts';
 import { useNavigate } from 'react-router-dom';
+import {apiFetch} from './api'
 
 // --- TIPOS ---
 interface DashboardData {
@@ -65,7 +66,7 @@ const Dashboard: React.FC = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    fetch('http://localhost:8000/api/dashboard')
+    apiFetch('/api/dashboard')
       .then(res => res.json())
       .then(data => {
         setData(data);

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiFetch } from './api';
 
 interface NuevaCompraFormProps {
   onClose: () => void;
@@ -59,9 +60,8 @@ const NuevaCompraForm: React.FC<NuevaCompraFormProps> = ({ onClose, onSuccess })
     };
 
     try {
-      const response = await fetch('http://localhost:8000/api/compras/bulk', {
+      const response = await apiFetch('/api/compras/bulk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
 

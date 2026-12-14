@@ -1,6 +1,5 @@
-# backend/main.py corregido
-
 from fastapi import FastAPI, Depends, File, UploadFile, HTTPException, Query
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,16 +9,26 @@ from io import BytesIO
 import os
 from datetime import datetime
 from dotenv import load_dotenv
+from jose import JWTError, jwt
 
-# Importar configuración de base de datos
-from database import engine, get_db, Base
-# Importar TODOS los modelos necesarios
+# Importar configuración de base de datos (incluyendo SessionLocal)
+from database import engine, get_db, Base, SessionLocal
+
+# Importar TODOS los modelos (incluyendo Usuario)
 from models import (
     Proveedor, RegistroCompra, Fabricante, Contrato, 
-    Division, Producto, UnidadMedida, Moneda, Incoterm
+    Division, Producto, UnidadMedida, Moneda, Incoterm, Usuario
 )
-# Importar los Schemas (Asegúrate de tenerlos en schemas.py)
-from schemas import RegistroCompraSchema, CatalogoItem, ContratoCreate, ContratoResponse, RegistroCompraCreate, ItemCompraCreate, CompraMultipleCreate, PaginatedRegistroSchema
+
+# Importar Schemas (incluyendo los de auth y paginación)
+from schemas import (
+    RegistroCompraSchema, CatalogoItem, ContratoCreate, ContratoResponse,
+    RegistroCompraCreate, PaginatedRegistroSchema, CompraMultipleCreate,
+    Token, UsuarioCreate, UsuarioResponse
+)
+
+# Importar utilidades de seguridad
+from security import SECRET_KEY, ALGORITHM, verify_password, get_password_hash, create_access_token
 
 load_dotenv()
 
@@ -39,6 +48,85 @@ app.add_middleware(
 
 # Crear tablas
 Base.metadata.create_all(bind=engine)
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+# --- DEPENDENCIAS DE AUTENTICACIÓN ---
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Usuario:
+    credentials_exception = HTTPException(
+        status_code=401,
+        detail="No se pudieron validar las credenciales",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        email: str = payload.get("sub")
+        if email is None:
+            raise credentials_exception
+    except JWTError:
+        raise credentials_exception
+    
+    user = db.query(Usuario).filter(Usuario.email == email).first()
+    if user is None or not user.is_active:
+        raise credentials_exception
+    return user
+
+def require_admin(current_user: Usuario = Depends(get_current_user)) -> Usuario:
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Permisos insuficientes: se requiere rol administrador")
+    return current_user
+
+# --- AUTO-CREACIÓN DE USUARIOS INICIALES (Si la tabla está vacía) ---
+def seed_default_users():
+    db = SessionLocal()
+    try:
+        if db.query(Usuario).count() == 0:
+            admin = Usuario(
+                email=os.getenv("ADMIN_EMAIL", "admin@copextel.cu"),
+                hashed_password=get_password_hash(os.getenv("ADMIN_PASSWORD", "admin123")),
+                role="admin"
+            )
+            viewer = Usuario(
+                email=os.getenv("VIEWER_EMAIL", "viewer@copextel.cu"),
+                hashed_password=get_password_hash(os.getenv("VIEWER_PASSWORD", "viewer123")),
+                role="viewer"
+            )
+            db.add_all([admin, viewer])
+            db.commit()
+    finally:
+        db.close()
+
+seed_default_users()
+
+# --- ENDPOINTS DE AUTENTICACIÓN ---
+@app.post("/api/auth/login", response_model=Token)
+def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    user = db.query(Usuario).filter(Usuario.email == form_data.username).first()
+    if not user or not verify_password(form_data.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Usuario desactivado")
+    
+    access_token = create_access_token(data={"sub": user.email, "role": user.role})
+    return {"access_token": access_token, "token_type": "bearer", "role": user.role, "email": user.email}
+
+@app.get("/api/auth/me", response_model=UsuarioResponse)
+def get_me(current_user: Usuario = Depends(get_current_user)):
+    return current_user
+
+@app.post("/api/auth/users", response_model=UsuarioResponse)
+def create_user(user_data: UsuarioCreate, db: Session = Depends(get_db), admin: Usuario = Depends(require_admin)):
+    if db.query(Usuario).filter(Usuario.email == user_data.email).first():
+        raise HTTPException(status_code=400, detail="El correo ya está registrado")
+    new_user = Usuario(
+        email=user_data.email,
+        hashed_password=get_password_hash(user_data.password),
+        role=user_data.role
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return new_user
 
 
 # =============================================
@@ -90,7 +178,7 @@ def is_valid_excel_extension(filename: str) -> bool:
 # ENDPOINTS DE LA API
 # =============================================
 @app.get("/api/dashboard")
-def get_dashboard_data(db: Session = Depends(get_db)):
+def get_dashboard_data(db: Session = Depends(get_db), current_user: Usuario = Depends(get_current_user)):
     # 1. KPIs y Gasto por Moneda
     gasto_moneda = db.query(
         Moneda.codigo, 
@@ -148,6 +236,7 @@ def get_dashboard_data(db: Session = Depends(get_db)):
 @app.get("/api/compras", response_model=PaginatedRegistroSchema)
 def get_registros_compras(
     db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
     year: Optional[int] = None,
@@ -197,7 +286,7 @@ def get_registros_compras(
 
 
 @app.get("/api/catalogos")
-def get_catalogos(db: Session = Depends(get_db)):
+def get_catalogos(db: Session = Depends(get_db), current_user: Usuario = Depends(get_current_user)):
     proveedores = db.query(Proveedor).all()
     fabricantes = db.query(Fabricante).all()
     contratos = db.query(Contrato).all()
@@ -223,6 +312,7 @@ def get_catalogos(db: Session = Depends(get_db)):
 async def upload_excel(
     file: UploadFile = File(...), 
     db: Session = Depends(get_db),
+    admin: Usuario = Depends(require_admin),
     skip_duplicates: bool = True  # Opcional: si False, permite sobrescribir datos
 ):
     """
@@ -398,7 +488,7 @@ async def upload_excel(
 
 
 @app.post("/api/compras", response_model=RegistroCompraSchema)
-def create_compra_manual(compra: RegistroCompraCreate, db: Session = Depends(get_db)):
+def create_compra_manual(compra: RegistroCompraCreate, db: Session = Depends(get_db), admin: Usuario = Depends(require_admin)):
     try:
         # 1. Buscar o crear catálogos
         division = db.query(Division).filter(Division.nombre.ilike(compra.division)).first()
@@ -495,7 +585,7 @@ def create_compra_manual(compra: RegistroCompraCreate, db: Session = Depends(get
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/api/compras/bulk")
-def create_multiples_compras(payload: CompraMultipleCreate, db: Session = Depends(get_db)):
+def create_multiples_compras(payload: CompraMultipleCreate, db: Session = Depends(get_db), admin: Usuario = Depends(require_admin)):
     try:
         # 1. Resolver Cabecera (División, Contrato, Proveedor)
         division = db.query(Division).filter(Division.nombre.ilike(payload.division)).first()
@@ -571,7 +661,7 @@ def create_multiples_compras(payload: CompraMultipleCreate, db: Session = Depend
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/contratos/{codigo_contrato}")
-def get_contrato(codigo_contrato: str, db: Session = Depends(get_db)):
+def get_contrato(codigo_contrato: str, db: Session = Depends(get_db), current_user: Usuario = Depends(get_current_user)):
     # Buscamos el contrato
     contrato = db.query(Contrato).filter(
         func.trim(Contrato.codigo_contrato).ilike(codigo_contrato.strip())
@@ -600,7 +690,7 @@ def get_contrato(codigo_contrato: str, db: Session = Depends(get_db)):
     }
 
 @app.get("/api/productos/buscar", response_model=List[RegistroCompraSchema])
-def buscar_productos(q: str, db: Session = Depends(get_db)):
+def buscar_productos(q: str, db: Session = Depends(get_db), current_user: Usuario = Depends(get_current_user)):
     # Si el término de búsqueda está vacío, devolvemos una lista vacía
     if not q or len(q.strip()) == 0:
         return []

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ContratoResponse } from './types';
+import { apiFetch } from './api'
 
 const ContratoSearch: React.FC = () => {
   const [codigo, setCodigo] = useState<string>('');
@@ -15,7 +16,7 @@ const ContratoSearch: React.FC = () => {
 
     try {
       const codigoLimpio = encodeURIComponent(codigo.trim()); 
-      const response = await fetch(`http://localhost:8000/api/contratos/${codigoLimpio}`);
+      const response = await apiFetch(`/api/contratos/${codigoLimpio}`);
       
       if (response.ok) {
         const data: ContratoResponse = await response.json();
