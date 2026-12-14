@@ -1,6 +1,6 @@
 # backend/main.py corregido
 
-from fastapi import FastAPI, Depends, File, UploadFile, HTTPException
+from fastapi import FastAPI, Depends, File, UploadFile, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,7 +19,7 @@ from models import (
     Division, Producto, UnidadMedida, Moneda, Incoterm
 )
 # Importar los Schemas (Asegúrate de tenerlos en schemas.py)
-from schemas import RegistroCompraSchema, CatalogoItem, ContratoCreate, ContratoResponse, RegistroCompraCreate, ItemCompraCreate, CompraMultipleCreate
+from schemas import RegistroCompraSchema, CatalogoItem, ContratoCreate, ContratoResponse, RegistroCompraCreate, ItemCompraCreate, CompraMultipleCreate, PaginatedRegistroSchema
 
 load_dotenv()
 
@@ -145,9 +145,11 @@ def get_dashboard_data(db: Session = Depends(get_db)):
         "ultimas_compras": ultimas_compras
     }
 
-@app.get("/api/compras", response_model=List[RegistroCompraSchema])
+@app.get("/api/compras", response_model=PaginatedRegistroSchema)
 def get_registros_compras(
     db: Session = Depends(get_db),
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=200),
     year: Optional[int] = None,
     division: Optional[str] = None
 ):
@@ -161,7 +163,11 @@ def get_registros_compras(
     if division:
         query = query.join(Division).filter(Division.nombre == division)
 
-    registros = query.all()
+    # Contar el total de registros que coinciden con los filtros
+    total = query.count()
+
+    # Aplicar paginación y orden (los más recientes primero)
+    registros = query.order_by(RegistroCompra.id.desc()).offset((page - 1) * limit).limit(limit).all()
     
     resultado = []
     for r in registros:
@@ -182,7 +188,12 @@ def get_registros_compras(
             "fabricante": r.producto.fabricante.nombre if (r.producto and r.producto.fabricante) else "N/A"
         })
         
-    return resultado
+    return {
+        "items": resultado,
+        "total": total,
+        "page": page,
+        "limit": limit
+    }
 
 
 @app.get("/api/catalogos")

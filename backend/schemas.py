@@ -88,3 +88,9 @@ class CompraMultipleCreate(BaseModel):
     contrato: str
     proveedor: str
     items: List[ItemCompraCreate]
+
+class PaginatedRegistroSchema(BaseModel):
+    items: List[RegistroCompraSchema]
+    total: int
+    page: int
+    limit: int

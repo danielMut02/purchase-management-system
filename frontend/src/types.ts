@@ -22,3 +22,10 @@ export interface ContratoResponse {
   };
   compras: Compra[];
 }
+
+export interface PaginatedCompraResponse {
+  items: Compra[];
+  total: number;
+  page: number;
+  limit: number;
+}
