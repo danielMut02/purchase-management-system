@@ -52,7 +52,7 @@ const Register: React.FC = () => {
     <div className="min-h-screen flex items-center justify-center bg-copextel-gray p-4">
       <div className="bg-white p-8 rounded-lg shadow-lg w-full max-w-md border-t-4 border-copextel-red">
         <div className="text-center mb-6">
-          <h1 className="text-2xl font-bold text-copextel-red">Copextel</h1>
+          <h1 className="text-2xl font-bold text-copextel-red">COPEXTEL S.A.</h1>
           <p className="text-gray-500 text-sm">Crear cuenta de usuario</p>
         </div>
 

@@ -23,7 +23,7 @@ from models import (
 # Importar Schemas (incluyendo los de auth y paginación)
 from schemas import (
     RegistroCompraSchema, RegistroCompraCreate, PaginatedRegistroSchema, CompraMultipleCreate,
-    Token, UsuarioCreate, UsuarioResponse, UsuarioRegister
+    Token, UsuarioCreate, UsuarioResponse, UsuarioRegister, UsuarioUpdate
 )
 
 # Importar utilidades de seguridad
@@ -138,25 +138,6 @@ def register_user(user_data: UsuarioRegister, db: Session = Depends(get_db)):
     db.refresh(new_user)
     return new_user
 
-@app.get("/api/auth/me", response_model=UsuarioResponse)
-def get_me(current_user: Usuario = Depends(get_current_user)):
-    return current_user
-
-@app.post("/api/auth/users", response_model=UsuarioResponse)
-def create_user(user_data: UsuarioCreate, db: Session = Depends(get_db), admin: Usuario = Depends(require_admin)):
-    if db.query(Usuario).filter(Usuario.email == user_data.email).first():
-        raise HTTPException(status_code=400, detail="El correo ya está registrado")
-    new_user = Usuario(
-        email=user_data.email,
-        hashed_password=get_password_hash(user_data.password),
-        role=user_data.role
-    )
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-    return new_user
-
-
 # =============================================
 # FUNCIONES DE UTILIDAD
 # =============================================
@@ -205,6 +186,28 @@ def is_valid_excel_extension(filename: str) -> bool:
 # =============================================
 # ENDPOINTS DE LA API
 # =============================================
+
+# --- Sistema de login y registro de usuarios ---
+@app.get("/api/auth/me", response_model=UsuarioResponse)
+def get_me(current_user: Usuario = Depends(get_current_user)):
+    return current_user
+
+@app.post("/api/auth/users", response_model=UsuarioResponse)
+def create_user(user_data: UsuarioCreate, db: Session = Depends(get_db), admin: Usuario = Depends(require_admin)):
+    if db.query(Usuario).filter(Usuario.email == user_data.email).first():
+        raise HTTPException(status_code=400, detail="El correo ya está registrado")
+    new_user = Usuario(
+        email=user_data.email,
+        hashed_password=get_password_hash(user_data.password),
+        role=user_data.role
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return new_user
+
+# --- Endpoints de funcionalidades de la App ---
+
 @app.get("/api/dashboard")
 def get_dashboard_data(db: Session = Depends(get_db), current_user: Usuario = Depends(get_current_user)):
     # 1. KPIs y Gasto por Moneda
@@ -748,3 +751,56 @@ def buscar_productos(q: str, db: Session = Depends(get_db), current_user: Usuari
             "fabricante": r.producto.fabricante.nombre if (r.producto and r.producto.fabricante) else "N/A"
         })
     return resultado
+
+# --- GESTIÓN DE USUARIOS (Solo Admin) ---
+
+@app.get("/api/auth/users", response_model=List[UsuarioResponse])
+def list_users(db: Session = Depends(get_db), admin: Usuario = Depends(require_admin)):
+    return db.query(Usuario).order_by(Usuario.id.asc()).all()
+
+@app.patch("/api/auth/users/{user_id}", response_model=UsuarioResponse)
+def update_user(
+    user_id: int,
+    user_update: UsuarioUpdate,
+    db: Session = Depends(get_db),
+    admin: Usuario = Depends(require_admin)
+):
+    user = db.query(Usuario).filter(Usuario.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+    # Protección: el admin no puede quitarse su propio rol ni desactivarse a sí mismo
+    if user.id == admin.id:
+        if user_update.role is not None and user_update.role != "admin":
+            raise HTTPException(status_code=400, detail="No puedes quitarte tu propio rol de administrador")
+        if user_update.is_active is False:
+            raise HTTPException(status_code=400, detail="No puedes desactivar tu propia cuenta")
+
+    if user_update.role is not None:
+        if user_update.role not in ("admin", "viewer"):
+            raise HTTPException(status_code=400, detail="Rol no válido. Usa 'admin' o 'viewer'")
+        user.role = user_update.role
+
+    if user_update.is_active is not None:
+        user.is_active = user_update.is_active
+
+    db.commit()
+    db.refresh(user)
+    return user
+
+@app.delete("/api/auth/users/{user_id}")
+def delete_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    admin: Usuario = Depends(require_admin)
+):
+    user = db.query(Usuario).filter(Usuario.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="No puedes eliminar tu propia cuenta")
+
+    db.delete(user)
+    db.commit()
+    return {"message": "Usuario eliminado correctamente"}

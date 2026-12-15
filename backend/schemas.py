@@ -116,3 +116,7 @@ class UsuarioResponse(BaseModel):
 class UsuarioRegister(BaseModel):
     email: str
     password: str
+
+class UsuarioUpdate(BaseModel):
+    role: Optional[str] = None # "admin" o "viewer"
+    is_active: Optional[bool] = None

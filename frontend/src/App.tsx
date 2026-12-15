@@ -36,7 +36,7 @@ const App: React.FC = () => {
             </svg>
           </div>
           <div>
-            <h2 className="text-xl font-bold tracking-wider leading-tight text-white">Copextel</h2>
+            <h2 className="text-xl font-bold tracking-wider leading-tight text-white">COPEXTEL S.A.</h2>
             <p className="text-xs text-gray-400">Portal de Compras</p>
           </div>
         </div>
@@ -46,6 +46,10 @@ const App: React.FC = () => {
           <NavLink to="/contratos" className={getNavLinkClass}>Contratos</NavLink>
           <NavLink to="/productos" className={getNavLinkClass}>Productos</NavLink>
           <NavLink to="/catalogos" className={getNavLinkClass}>Catálogos</NavLink>
+          {/* Solo visible para administradores */}
+          {isAdmin && (
+            <NavLink to="/usuarios" className={getNavLinkClass}>Usuarios</NavLink>
+          )}
         </nav>
       </aside>
 

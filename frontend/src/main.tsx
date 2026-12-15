@@ -9,6 +9,7 @@ import ProductoSearch from './ProductoSearch'
 import Dashboard from './Dashboard'
 import Login from './Login'
 import Register from './Register'
+import Usuarios from './Usuarios'
 import { AuthProvider } from './AuthContext'
 import './index.css'
 
@@ -32,6 +33,7 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
             <Route path="catalogos" element={<Catalogos />} />
             <Route path="upload" element={<UploadExcel />} />
             <Route path="productos" element={<ProductoSearch />} />
+            <Route path="usuarios" element={<Usuarios />} />
           </Route>
         </Routes>
       </AuthProvider>

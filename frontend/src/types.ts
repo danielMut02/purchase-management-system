@@ -29,3 +29,10 @@ export interface PaginatedCompraResponse {
   page: number;
   limit: number;
 }
+
+export interface Usuario {
+  id: number;
+  email: string;
+  role: 'admin' | 'viewer';
+  is_active: boolean;
+}
