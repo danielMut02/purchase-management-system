@@ -22,9 +22,8 @@ from models import (
 
 # Importar Schemas (incluyendo los de auth y paginación)
 from schemas import (
-    RegistroCompraSchema, CatalogoItem, ContratoCreate, ContratoResponse,
-    RegistroCompraCreate, PaginatedRegistroSchema, CompraMultipleCreate,
-    Token, UsuarioCreate, UsuarioResponse
+    RegistroCompraSchema, RegistroCompraCreate, PaginatedRegistroSchema, CompraMultipleCreate,
+    Token, UsuarioCreate, UsuarioResponse, UsuarioRegister
 )
 
 # Importar utilidades de seguridad
@@ -109,6 +108,35 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     
     access_token = create_access_token(data={"sub": user.email, "role": user.role})
     return {"access_token": access_token, "token_type": "bearer", "role": user.role, "email": user.email}
+
+@app.post("/api/auth/register", response_model=UsuarioResponse)
+def register_user(user_data: UsuarioRegister, db: Session = Depends(get_db)):
+    # 1. Validaciones básicas
+    email_limpio = user_data.email.strip().lower()
+    if "@" not in email_limpio or "." not in email_limpio:
+        raise HTTPException(status_code=400, detail="Correo electrónico no válido")
+    
+    # Tener una validación de contraseña más estricta (pendiente)
+    if len(user_data.password) < 6:
+        raise HTTPException(status_code=400, detail="La contraseña debe tener al menos 6 caracteres")
+
+    # 2. Evitar duplicados (ignorando mayúsculas)
+    existe = db.query(Usuario).filter(func.lower(Usuario.email) == email_limpio).first()
+    if existe:
+        raise HTTPException(status_code=400, detail="El correo ya está registrado")
+
+    # 3. Crear SIEMPRE con rol 'viewer' por seguridad
+    # Para aprobación manual del admin, cambiar a is_active=False
+    new_user = Usuario(
+        email=email_limpio,
+        hashed_password=get_password_hash(user_data.password),
+        role="viewer",
+        is_active=True
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    return new_user
 
 @app.get("/api/auth/me", response_model=UsuarioResponse)
 def get_me(current_user: Usuario = Depends(get_current_user)):

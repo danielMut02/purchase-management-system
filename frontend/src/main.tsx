@@ -8,6 +8,7 @@ import UploadExcel from './UploadExcel'
 import ProductoSearch from './ProductoSearch'
 import Dashboard from './Dashboard'
 import Login from './Login'
+import Register from './Register'
 import { AuthProvider } from './AuthContext'
 import './index.css'
 
@@ -20,6 +21,8 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
         <Routes>
           {/* RUTA PÚBLICA DE LOGIN */}
           <Route path="/login" element={<Login />} />
+          {/* RUTA PÚBLICA DE REGISTER */}
+          <Route path="/register" element={<Register />} />
 
           {/* RUTAS PROTEGIDAS DENTRO DEL LAYOUT */}
           <Route path="/" element={<App />}>
