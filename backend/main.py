@@ -79,19 +79,45 @@ def require_admin(current_user: Usuario = Depends(get_current_user)) -> Usuario:
 def seed_default_users():
     db = SessionLocal()
     try:
-        if db.query(Usuario).count() == 0:
-            admin = Usuario(
-                email=os.getenv("ADMIN_EMAIL", "admin@copextel.cu"),
-                hashed_password=get_password_hash(os.getenv("ADMIN_PASSWORD", "admin123")),
+        # Si ya existen usuarios (p. ej. tras migrar la BD), no hacemos nada
+        if db.query(Usuario).count() > 0:
+            return
+
+        admin_email = os.getenv("ADMIN_EMAIL")
+        admin_password = os.getenv("ADMIN_PASSWORD")
+        viewer_email = os.getenv("VIEWER_EMAIL")
+        viewer_password = os.getenv("VIEWER_PASSWORD")
+
+        if not admin_email or not admin_password:
+            raise RuntimeError(
+                "ADMIN_EMAIL y ADMIN_PASSWORD deben estar definidos en .env para crear usuarios iniciales"
+            )
+
+        if len(admin_password) < 8:
+            raise RuntimeError("ADMIN_PASSWORD debe tener al menos 8 caracteres")
+
+        users = [
+            Usuario(
+                email=admin_email.strip().lower(),
+                hashed_password=get_password_hash(admin_password),
                 role="admin"
             )
-            viewer = Usuario(
-                email=os.getenv("VIEWER_EMAIL", "viewer@copextel.cu"),
-                hashed_password=get_password_hash(os.getenv("VIEWER_PASSWORD", "viewer123")),
-                role="viewer"
+        ]
+
+        if viewer_email and viewer_password:
+            if len(viewer_password) < 8:
+                raise RuntimeError("VIEWER_PASSWORD debe tener al menos 8 caracteres")
+            users.append(
+                Usuario(
+                    email=viewer_email.strip().lower(),
+                    hashed_password=get_password_hash(viewer_password),
+                    role="viewer"
+                )
             )
-            db.add_all([admin, viewer])
-            db.commit()
+
+        db.add_all(users)
+        db.commit()
+        print(f"Usuarios iniciales creados: {[u.email for u in users]}")
     finally:
         db.close()
 

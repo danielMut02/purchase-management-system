@@ -22,6 +22,9 @@ RUN pnpm run build
 # Etapa 2: Servir la aplicación con Nginx
 FROM nginx:alpine
 
+# Copiar configuración personalizada de Nginx (proxy /api y SPA fallback)
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
 # Copiar la carpeta dist de la etapa 1 a /usr/share/nginx/html
 COPY --from=frontend-build /app/dist /usr/share/nginx/html
 

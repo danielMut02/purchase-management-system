@@ -1,4 +1,6 @@
-export const API_URL = 'http://localhost:8000';
+//export const API_URL = 'http://localhost:8000';
+
+export const API_URL = '';
 
 export async function apiFetch(endpoint: string, options: RequestInit = {}) {
   const token = sessionStorage.getItem('token');
