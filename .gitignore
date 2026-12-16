@@ -10,3 +10,6 @@ __pycache__/
 # Datos del editor
 .vscode/
 
+*.tar
+*.dump
+compras_db.*
